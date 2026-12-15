@@ -26,6 +26,18 @@ export async function POST(request: Request) {
       { status: 400 },
     );
   }
+  const digits = lead.phone.replace(/\D/g, "");
+  if (
+    lead.phone &&
+    (!/^\+?[\d(). /-]+$/.test(lead.phone) ||
+      digits.length < 6 ||
+      digits.length > 17)
+  ) {
+    return NextResponse.json(
+      { error: "Please enter a valid phone number or leave it blank." },
+      { status: 400 },
+    );
+  }
   const address = lead.website ?? "";
   const url = URL.parse(
     /^https?:\/\//i.test(address) ? address : "https://" + address,

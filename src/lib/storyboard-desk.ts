@@ -114,6 +114,7 @@ export function crmRows(requests: ConceptRequest[], orders: PortalOrder[]) {
       time(r.createdAt),
       r.lead.website ?? "",
       r.lead.email,
+      r.lead.phone ?? "",
       r.source?.channel ?? "",
       r.source?.campaign ?? "",
       time(board.readyAt),

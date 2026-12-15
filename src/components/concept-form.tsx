@@ -10,6 +10,7 @@ import { getLeadSource } from "@/components/lead-source-tracker";
 
 type ConceptLead = {
   email: string;
+  phone: string;
   website: string;
   details: string;
   company: string;
@@ -18,6 +19,7 @@ type ConceptLead = {
 export function ConceptForm() {
   const [form, setForm] = useState<ConceptLead>({
     email: "",
+    phone: "",
     website: "",
     details: "",
     company: "",
@@ -119,19 +121,34 @@ export function ConceptForm() {
           maxLength={300}
         />
       </label>
-      <label className="block font-semibold">
-        Business email
-        <input
-          value={form.email}
-          onChange={(e) => update("email", e.target.value)}
-          type="email"
-          autoComplete="email"
-          placeholder="you@yourcompany.com"
-          className="form-input mt-1 font-normal"
-          required
-          maxLength={200}
-        />
-      </label>
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2">
+        <label className="block min-w-0 font-semibold">
+          Business email
+          <input
+            value={form.email}
+            onChange={(e) => update("email", e.target.value)}
+            type="email"
+            autoComplete="email"
+            placeholder="you@company.com"
+            className="form-input mt-1 font-normal"
+            required
+            maxLength={200}
+          />
+        </label>
+        <label className="block min-w-0 font-semibold">
+          Phone number <span className="font-normal text-sm">(optional)</span>
+          <input
+            value={form.phone}
+            onChange={(e) => update("phone", e.target.value)}
+            name="phone"
+            type="tel"
+            autoComplete="tel"
+            placeholder="+1 202 555 0147"
+            className="form-input mt-1 font-normal"
+            maxLength={40}
+          />
+        </label>
+      </div>
       <label className="block font-semibold">
         What should we explain?{" "}
         <span className="font-normal text-sm">(optional)</span>
@@ -174,7 +191,7 @@ export function ConceptForm() {
         disabled={sending}
         className="btn-primary w-full text-lg disabled:opacity-60"
       >
-        {sending ? "Sending…" : "Get My Free Storyboard"}
+        {sending ? "Sending…" : "Get My Free Concepts"}
       </button>
       <p className="text-center text-sm text-gray-600">
         Your storyboard is free. A finished video starts at{" "}

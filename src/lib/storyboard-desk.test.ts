@@ -10,7 +10,7 @@ import {
   sendConcepts,
   updateConceptRequest,
 } from "@/lib/concepts";
-import { sendCustomerEmail } from "@/lib/email";
+import { send, sendCustomerEmail } from "@/lib/email";
 import { describeOrder } from "@/lib/payments";
 import {
   getPortalOrder,
@@ -92,6 +92,38 @@ async function ready(email: string, reminders = true) {
 }
 
 describe("website to paid video", () => {
+  test.each(["+44 20 7946 0123", "020 7946 0123", "+1 (202) 555-0147", ""])(
+    "keeps the optional phone in the studio alert and CRM as text (%s)",
+    async (phone) => {
+      const email = `${crypto.randomUUID()}@example.org`;
+      vi.mocked(send).mockClear();
+      expect(
+        (await requestIdeas(post({ email, website: "bakery.example", phone })))
+          .status,
+      ).toBe(200);
+      const lead = (await listConceptRequests()).find(
+        (r) => r.lead.email === email,
+      )!;
+      expect(lead.lead.phone).toBe(phone);
+      const row = crmRows([lead], [])[0];
+      expect(row).toHaveLength(20);
+      expect(row.slice(5, 8)).toEqual([email, phone, lead.source?.channel]);
+      if (phone) expect(vi.mocked(send).mock.calls[0][0].html).toContain(phone);
+      else expect(vi.mocked(send).mock.calls[0][0].html).not.toContain("tel:");
+    },
+  );
+  test("rejects malformed phone input without storing a lead", async () => {
+    const email = "invalid-phone@example.org";
+    for (const phone of ["call me", "123", "=12345678", "1".repeat(20)]) {
+      expect(
+        (await requestIdeas(post({ email, website: "bakery.example", phone })))
+          .status,
+      ).toBe(400);
+    }
+    expect(
+      (await listConceptRequests()).some((r) => r.lead.email === email),
+    ).toBe(false);
+  });
   test("rejects invalid requests, incomplete sketches and duplicate ideas", async () => {
     for (const website of [
       "http://localhost",
@@ -248,10 +280,10 @@ describe("website to paid video", () => {
     expect(first.clientKey).toBe(second.clientKey);
     expect(first.amountCents).toBe(90000);
     expect(first.videos).toHaveLength(4);
-    expect(crmRows([sent], [paid, first])[0][18]).toBe(299);
+    expect(crmRows([sent], [paid, first])[0][19]).toBe(299);
     await markPortalPaid(first.ref, { method: "stripe" });
     const upgraded = (await getPortalOrder(first.ref))!;
-    expect(crmRows([sent], [paid, upgraded])[0][18]).toBe(1199);
+    expect(crmRows([sent], [paid, upgraded])[0][19]).toBe(1199);
     expect((await openUpgrade(paid)).payment?.status).toBe("paid");
     await expect(
       openUpgrade({ ...upgraded, status: "complete" }),
