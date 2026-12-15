@@ -18,6 +18,12 @@ export type Message = {
   text?: string;
   replyTo?: string;
   headers?: Record<string, string>;
+  attachments?: {
+    filename: string;
+    content: Buffer;
+    contentType: string;
+    cid: string;
+  }[];
 };
 
 const transporter = process.env.SMTP_HOST

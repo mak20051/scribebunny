@@ -1,14 +1,15 @@
 "use client";
 
+import Link from "next/link";
+import { CheckoutButton } from "@/components/checkout-button";
+import { videoPackages, formatUsd } from "@/lib/packages";
 import { PartyPopper } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { gtag } from "@/components/google-analytics";
 import { getLeadSource } from "@/components/lead-source-tracker";
 
 type ConceptLead = {
-  name: string;
   email: string;
-  phone: string;
   website: string;
   details: string;
   company: string;
@@ -16,14 +17,16 @@ type ConceptLead = {
 
 export function ConceptForm() {
   const [form, setForm] = useState<ConceptLead>({
-    name: "",
     email: "",
-    phone: "",
     website: "",
     details: "",
     company: "",
   });
+  const submissionId = useRef("");
+  const [reminders, setReminders] = useState(false);
+  const single = videoPackages[0];
   const [sending, setSending] = useState(false);
+  const [preview, setPreview] = useState(false);
   const [sent, setSent] = useState(false);
   const [error, setError] = useState("");
 
@@ -36,26 +39,28 @@ export function ConceptForm() {
       setError("Please enter your website address, like yourcompany.com.");
       return;
     }
-    if (!form.details.trim()) {
-      setError(
-        "Please tell us what the video should explain, and who it's for.",
-      );
-      return;
-    }
     setError("");
     setSending(true);
     try {
+      submissionId.current ||= crypto.randomUUID();
       const response = await fetch("/api/concepts", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...form, attribution: getLeadSource() }),
+        body: JSON.stringify({
+          ...form,
+          reminders,
+          submissionId: submissionId.current,
+          attribution: getLeadSource(),
+        }),
       });
       const data = (await response.json().catch(() => ({}))) as {
         error?: string;
+        preview?: boolean;
       };
       if (response.ok) {
         // The honeypot makes the API reply ok without saving: not a lead.
-        if (!form.company.trim()) {
+        if (data.preview) setPreview(true);
+        if (!data.preview && !form.company.trim()) {
           gtag("event", "generate_lead", { form: "free_concepts" });
         }
         setSent(true);
@@ -77,67 +82,78 @@ export function ConceptForm() {
           aria-hidden="true"
         />
         <h3 className="font-display text-3xl font-bold text-gray-800">
-          Your concepts are on our drawing board!
+          {preview ? "Preview complete" : "Your request is in!"}
         </h3>
         <p className="max-w-md text-gray-700">
-          We&apos;re researching your business now. Check your inbox: your 3
-          concepts arrive within 24 hours.
+          {preview
+            ? "This test didn’t store your details or send an email. See what a customer receives in the bakery example."
+            : `We’ll send three ideas and a storyboard to ${form.email} within 24 hours. You can also start a full video today.`}
         </p>
+        {preview ? (
+          <Link className="btn-primary" href="/free-concepts/sample">
+            View the sample
+          </Link>
+        ) : (
+          <CheckoutButton
+            packageId="single"
+            label={`Order a video for ${formatUsd(single.priceCents)}`}
+          />
+        )}
       </div>
     );
   }
 
   return (
     <form onSubmit={submit} className="space-y-4">
-      <div className="grid gap-4 sm:grid-cols-2">
-        <input
-          value={form.name}
-          onChange={(e) => update("name", e.target.value)}
-          type="text"
-          autoComplete="name"
-          placeholder="Your name *"
-          className="form-input"
-          required
-        />
-        <input
-          value={form.email}
-          onChange={(e) => update("email", e.target.value)}
-          type="email"
-          autoComplete="email"
-          placeholder="Business email *"
-          className="form-input"
-          required
-        />
-      </div>
-      <div className="grid gap-4 sm:grid-cols-2">
-        <input
-          value={form.phone}
-          onChange={(e) => update("phone", e.target.value)}
-          type="tel"
-          autoComplete="tel"
-          placeholder="Phone *"
-          className="form-input"
-          required
-        />
+      <label className="block font-semibold">
+        Website
         <input
           value={form.website}
           onChange={(e) => update("website", e.target.value)}
           type="text"
           inputMode="url"
           autoComplete="url"
-          placeholder="Your website *"
-          className="form-input"
+          placeholder="yourcompany.com"
+          className="form-input mt-1 font-normal"
           required
+          maxLength={300}
         />
-      </div>
-      <textarea
-        value={form.details}
-        onChange={(e) => update("details", e.target.value)}
-        rows={4}
-        placeholder="What should the video explain, and who is it for? *"
-        className="form-input"
-        required
-      />
+      </label>
+      <label className="block font-semibold">
+        Business email
+        <input
+          value={form.email}
+          onChange={(e) => update("email", e.target.value)}
+          type="email"
+          autoComplete="email"
+          placeholder="you@yourcompany.com"
+          className="form-input mt-1 font-normal"
+          required
+          maxLength={200}
+        />
+      </label>
+      <label className="block font-semibold">
+        What should we explain?{" "}
+        <span className="font-normal text-sm">(optional)</span>
+        <textarea
+          value={form.details}
+          onChange={(e) => update("details", e.target.value)}
+          rows={3}
+          maxLength={2000}
+          placeholder="For example, how customers place their first order."
+          className="form-input mt-1 font-normal"
+        />
+      </label>
+      <label className="flex items-start gap-2 text-sm text-gray-700">
+        <input
+          type="checkbox"
+          className="mt-1"
+          checked={reminders}
+          onChange={(e) => setReminders(e.target.checked)}
+        />
+        Send me an example and up to two reminders about these ideas. I can
+        unsubscribe anytime.
+      </label>
       <input
         value={form.company}
         onChange={(e) => update("company", e.target.value)}
@@ -149,17 +165,20 @@ export function ConceptForm() {
         className="hidden"
       />
       {error ? (
-        <p className="text-base font-medium text-red-600">{error}</p>
+        <p role="alert" className="text-base font-medium text-red-600">
+          {error}
+        </p>
       ) : null}
       <button
         type="submit"
         disabled={sending}
         className="btn-primary w-full text-lg disabled:opacity-60"
       >
-        {sending ? "Sending…" : "Get My 3 Free Concepts"}
+        {sending ? "Sending…" : "Get My Free Storyboard"}
       </button>
       <p className="text-center text-sm text-gray-600">
-        Free · No commitment · In your inbox within 24 hours
+        Your storyboard is free. A finished video starts at{" "}
+        {formatUsd(single.priceCents)}.
       </p>
     </form>
   );

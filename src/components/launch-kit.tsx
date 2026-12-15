@@ -1,13 +1,17 @@
 import { CircleCheck, Circle, Rocket, Star } from "lucide-react";
 import Link from "next/link";
 import {
+  upgradeAction,
   submitReviewAction,
   toggleLaunchStepAction,
 } from "@/app/portal/actions";
 import { LocalTime } from "@/components/local-time";
 import { SubmitButton } from "@/components/submit-button";
 import { LAUNCH_STEPS } from "@/lib/launch";
-import type { PortalOrder, Role } from "@/lib/portal";
+import { canUpgrade, type PortalOrder, type Role } from "@/lib/portal";
+import { formatUsd, videoPackages } from "@/lib/packages";
+import { EMAIL, SITE_URL } from "@/lib/site";
+import { CheckoutButton } from "@/components/checkout-button";
 
 type Props = {
   order: PortalOrder;
@@ -30,6 +34,8 @@ const card = "rounded-[1.75rem] border-4 border-gray-800 p-5 sm:p-6";
 /** After delivery: launch checklist, review, and the next order. */
 export function LaunchKit({ order, role, orderRef, k }: Props) {
   const isClient = role === "client";
+  const [single, five, ten] = videoPackages;
+  const upgrade = isClient && canUpgrade(order);
   const done = new Set(order.launch?.done ?? []);
   const review = order.review;
 
@@ -145,23 +151,59 @@ export function LaunchKit({ order, role, orderRef, k }: Props) {
 
         <div className={`${card} bg-[#FFE66D]`}>
           <h3 className="font-display text-2xl font-bold text-gray-800">
-            Ready for your next story?
+            {upgrade
+              ? "Turn one video into five"
+              : "Ready for your next story?"}
           </h3>
           <p className="mt-2 text-base text-gray-800">
-            Product launches, onboarding, ads, explainers: ordering takes a
-            minute, and we start sketching right away.
+            {upgrade
+              ? `Your first ${formatUsd(single.priceCents)} counts toward the ${formatUsd(five.priceCents)} package. Add four videos for ${formatUsd(five.priceCents - single.priceCents)}. You can review the balance before you pay.`
+              : "Keep the same style for your next launch, ad or customer guide."}
           </p>
           <div className="mt-5 flex flex-wrap items-center gap-4">
-            <Link href="/#pricing" className="btn-primary">
-              Order your next video
-            </Link>
+            {upgrade ? (
+              <form action={upgradeAction}>
+                <Hidden orderRef={orderRef} k={k} />
+                <SubmitButton pendingLabel="Opening your upgrade…">
+                  View four-video upgrade
+                </SubmitButton>
+              </form>
+            ) : (
+              <Link href="/#pricing" className="btn-primary">
+                Order your next video
+              </Link>
+            )}
             <Link
               href="/free-concepts"
               className="text-base font-bold text-gray-800 underline"
             >
-              Or get 3 free concepts first
+              Get 3 free concepts
             </Link>
           </div>
+          {isClient && !order.demo && order.status === "complete" && (
+            <div className="mt-6 space-y-4 border-t-2 border-gray-800 pt-5">
+              <p>
+                Need regular content? A batch of ten is{" "}
+                {formatUsd(ten.priceCents)}. Each purchase is one-time.
+              </p>
+              <CheckoutButton
+                packageId="ten"
+                label={`Order ten · ${formatUsd(ten.priceCents)}`}
+              />
+              <a
+                className="block font-bold underline"
+                href={`mailto:${EMAIL}?subject=Monthly%20video%20plan%20for%20${order.ref}`}
+              >
+                Discuss a monthly schedule
+              </a>
+              <a
+                className="block font-bold underline"
+                href={`mailto:?subject=Free%20video%20storyboard&body=${encodeURIComponent(`Here’s the studio that made our video. Get three ideas and a free storyboard here: ${SITE_URL}/free-concepts?utm_source=client&utm_medium=referral&utm_campaign=launch_kit`)}`}
+              >
+                Send a friend a free storyboard invitation
+              </a>
+            </div>
+          )}
         </div>
       </div>
 

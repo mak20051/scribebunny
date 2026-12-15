@@ -1,5 +1,6 @@
 import { newKey, sameKey } from "@/lib/access";
 import {
+  boardLink,
   firstName,
   getConceptRequest,
   listConceptRequests,
@@ -22,11 +23,13 @@ import {
   updateOrder,
   type PortalOrder,
 } from "@/lib/portal";
+import { latestWork } from "@/lib/portfolio";
 import { CALENDLY_URL, PARENT_COMPANY, SITE_URL } from "@/lib/site";
 
 /**
  * Follow-ups for prospects who haven't bought yet.
  *
+ *   storyboard opt-in ─────── day 2 sample, day 5 checkout, day 10 final note
  *   concepts sent ─────────┬─ day 2 ─▶ "Which story should we draw first?"
  *                          │           the 3 titles, the price, the 5-video upsell
  *                          └─ day 5 ─▶ "Your concepts are ready when you are"
@@ -47,6 +50,7 @@ import { CALENDLY_URL, PARENT_COMPANY, SITE_URL } from "@/lib/site";
 export type ProspectFollowUps = {
   day2?: string;
   day5?: string;
+  day10?: string;
   stopped?: { at: string; by: "prospect" | "team"; email?: string };
   /** Random key in the prospect's "Stop these reminders" link. */
   stopKey?: string;
@@ -57,7 +61,8 @@ const STEPS = [
   { key: "day5", days: 5 },
 ] as const;
 
-type Step = (typeof STEPS)[number];
+const BOARD_STEPS = [...STEPS, { key: "day10", days: 10 }] as const;
+type Step = (typeof BOARD_STEPS)[number];
 
 const WINDOW_DAYS = 3;
 const DAY = 86_400_000;
@@ -74,20 +79,22 @@ const stopOneClick = (id: string, key: string) =>
 const isOpenQuote = (order: PortalOrder) =>
   Boolean(
     order.manual &&
-      !order.demo &&
-      order.payment?.status === "awaiting" &&
-      order.client.email,
+    !order.upgradeFrom &&
+    !order.demo &&
+    order.payment?.status === "awaiting" &&
+    order.client.email,
   );
 
 function dueStep(
   start: string,
   marks: ProspectFollowUps | undefined,
   now: number,
+  storyboard = false,
 ) {
   if (marks?.stopped) return null;
   const age = (now - Date.parse(start)) / DAY;
   return (
-    [...STEPS]
+    [...(storyboard ? BOARD_STEPS : STEPS)]
       .reverse()
       .find(
         (step) =>
@@ -133,12 +140,11 @@ async function sendStep(
   const at = new Date(now).toISOString();
   let stopKey = "";
   await updateMarks(id, (marks) => {
+    stopKey = "";
     if (marks?.stopped || marks?.[step.key]) return marks;
     stopKey = marks?.stopKey ?? newKey();
     const next: ProspectFollowUps = { ...marks, stopKey };
-    for (const item of STEPS) {
-      if (item.days <= step.days) next[item.key] ??= at;
-    }
+    next[step.key] = at;
     return next;
   });
   if (!stopKey) return false;
@@ -173,12 +179,26 @@ export async function sendProspectFollowUps(now = Date.now()) {
   for (const request of requests) {
     if (request.status !== "sent" || !request.sentAt) continue;
     if (customers.has(request.lead.email.toLowerCase())) continue;
-    const step = dueStep(request.sentAt, request.followUps, now);
+    if (
+      request.storyboard &&
+      (!request.storyboard.reminders ||
+        !request.published ||
+        orders.some((order) => !order.demo && order.conceptId === request.id))
+    )
+      continue;
+    const step = dueStep(
+      request.sentAt,
+      request.followUps,
+      now,
+      Boolean(request.storyboard),
+    );
     if (!step) continue;
     const ok = await sendStep(request.id, step, now, (stopKey) =>
-      step.key === "day2"
-        ? sendConceptsDay2(request, stopKey)
-        : sendConceptsDay5(request, stopKey),
+      request.storyboard
+        ? sendBoardReminder(request, stopKey, step)
+        : step.key === "day2"
+          ? sendConceptsDay2(request, stopKey)
+          : sendConceptsDay5(request, stopKey),
     );
     if (ok) sent.push(`${request.id} ${step.key}`);
   }
@@ -242,8 +262,7 @@ export async function orderFor(email: string) {
   return (
     orders.find(
       (order) =>
-        !order.demo &&
-        order.client.email.toLowerCase() === email.toLowerCase(),
+        !order.demo && order.client.email.toLowerCase() === email.toLowerCase(),
     )?.ref ?? null
   );
 }
@@ -259,10 +278,18 @@ export function followUpSchedule(
   start: string,
   marks?: ProspectFollowUps,
   now = Date.now(),
+  storyboard = false,
 ): ScheduleRow[] {
-  return STEPS.map((step) => {
-    const label =
-      step.key === "day2" ? "Day 2 reminder" : "Day 5, last reminder";
+  return (storyboard ? BOARD_STEPS : STEPS).map((step) => {
+    const label = storyboard
+      ? step.key === "day2"
+        ? "Day 2 example"
+        : step.key === "day5"
+          ? "Day 5 reminder"
+          : "Day 10, last reminder"
+      : step.key === "day2"
+        ? "Day 2 reminder"
+        : "Day 5, last reminder";
     const dueAt = Date.parse(start) + step.days * DAY;
     const sentAt = marks?.[step.key];
     if (sentAt) return { label, state: "sent", at: sentAt };
@@ -293,7 +320,7 @@ function conceptsEmail(
     afterButton: string;
   },
 ) {
-  const name = firstName(request.lead.name);
+  const name = request.storyboard ? "there" : firstName(request.lead.name);
   const stop = {
     reason: "You're getting this because you asked us for free video concepts.",
     href: stopPage(request.id, stopKey),
@@ -312,6 +339,53 @@ function conceptsEmail(
     }),
     text: `Hi ${name},\n\n${content.text}\n\nThe Scribebunny studio\n\n${stop.reason} Stop these reminders: ${stop.href}`,
     headers: unsubscribeHeaders(stopOneClick(request.id, stopKey)),
+  });
+}
+
+function sendBoardReminder(
+  request: ConceptRequest,
+  stopKey: string,
+  step: Step,
+) {
+  const board = request.published!;
+  const idea = board.concepts[0];
+  const example =
+    latestWork.find(
+      (item) => item.category.toLowerCase() === idea.style.toLowerCase(),
+    ) ?? latestWork[0];
+  const href = boardLink(request.id, board.key);
+  const sample = `https://www.youtube.com/watch?v=${example.id}`;
+  const price = formatUsd(single.priceCents);
+  const [subject, copy] =
+    step.key === "day2"
+      ? [
+          "From sketch to finished video",
+          `We suggested ${idea.style} for “${idea.title}”. Watch how we used that style for ${example.title}, then compare it with your first four scenes.`,
+        ]
+      : step.key === "day5"
+        ? [
+            "Which of your three ideas should we animate?",
+            `Pick an idea and we’ll turn it into a video for ${price}, including script, voiceover and ${VIDEO_SPEC.revisions}. After delivery you can add four more for ${formatUsd(five.priceCents - single.priceCents)}.`,
+          ]
+        : [
+            "Your storyboard is yours to keep",
+            "This is our last reminder. You can return to your ideas whenever you're ready. If you’d like to change the story, just reply.",
+          ];
+  const sampleDay = step.key === "day2";
+  return conceptsEmail(request, stopKey, {
+    subject,
+    heading: subject,
+    preheader: copy,
+    bodyHtml: `<p>${escapeHtml(copy)}</p>${sampleDay ? `<p><a href="${sample}">Watch ${escapeHtml(example.title)}</a></p>` : ""}`,
+    text: [copy, sampleDay ? sample : "", href].filter(Boolean).join("\n\n"),
+    button: {
+      label:
+        step.key === "day5"
+          ? `Choose a video · ${price}`
+          : "View your storyboard",
+      href,
+    },
+    afterButton: "Questions? Just reply to this email.",
   });
 }
 
