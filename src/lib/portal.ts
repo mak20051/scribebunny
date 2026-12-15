@@ -74,6 +74,9 @@ export type PortalVideo = {
 };
 
 export type PortalOrder = {
+  conceptId?: string;
+  conceptChoice?: number;
+  upgradeFrom?: string;
   ref: string;
   createdAt: string;
   status: "active" | "complete";
@@ -306,6 +309,8 @@ export async function openPortal(order: Order): Promise<PortalOrder> {
       website: order.website,
     },
     topic: order.topic,
+    conceptId: order.conceptId,
+    conceptChoice: order.conceptChoice,
     clientKey: newKey(),
     invoiceUrl: order.invoiceUrl,
     dashboardUrl: order.dashboardUrl,
@@ -361,6 +366,52 @@ export type NewPortal = {
   /** Already paid outside Stripe; otherwise the client pays in the portal. */
   paid: boolean;
 };
+
+export function canUpgrade(order: PortalOrder) {
+  return Boolean(
+    !order.demo &&
+    !order.manual &&
+    order.status === "complete" &&
+    isPaid(order) &&
+    order.videos.length === 1 &&
+    order.amountCents === findVideoPackage("single")!.priceCents,
+  );
+}
+
+export async function openUpgrade(parent: PortalOrder) {
+  if (!canUpgrade(parent))
+    throw new Error("This order does not qualify for a series upgrade.");
+  const five = findVideoPackage("five")!;
+  const amountCents = five.priceCents - parent.amountCents!;
+  const now = new Date().toISOString();
+  const ref = `${parent.ref}-PLUS4`;
+  const order: PortalOrder = {
+    ref,
+    upgradeFrom: parent.ref,
+    createdAt: now,
+    status: "active",
+    manual: true,
+    packageName: "Series upgrade · four additional videos",
+    client: parent.client,
+    amount: formatAmount(amountCents),
+    amountCents,
+    turnaround: five.turnaround,
+    clientKey: newKey(),
+    payment: { status: "awaiting" },
+    videos: newVideos(five.videos - 1, now),
+    conceptId: parent.conceptId,
+    source: parent.source,
+    messages: [],
+  };
+  if (await writeJson(orderPath(ref), order, { onlyIfNew: true })) return order;
+  const existing = await getPortalOrder(ref);
+  if (
+    existing?.upgradeFrom !== parent.ref ||
+    existing.client.email !== parent.client.email
+  )
+    throw new Error("Please ask the studio to check this upgrade.");
+  return existing;
+}
 
 /** A portal the team creates by hand, with its own price and number of videos. */
 export async function createManualPortal(input: NewPortal) {
@@ -722,8 +773,12 @@ export async function emailClient(
       stopLink: content.stop,
     }),
     text: `Hi ${order.client.name.split(" ")[0] || "there"},\n\n${content.heading}\n\n${button.label}: ${link}\n\nThe Scribebunny studio${
-      content.stop ? `\n\n${content.stop.reason} Stop these reminders: ${content.stop.href}` : ""
+      content.stop
+        ? `\n\n${content.stop.reason} Stop these reminders: ${content.stop.href}`
+        : ""
     }`,
-    headers: content.stop ? unsubscribeHeaders(content.stop.oneClick) : undefined,
+    headers: content.stop
+      ? unsubscribeHeaders(content.stop.oneClick)
+      : undefined,
   });
 }

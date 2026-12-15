@@ -11,6 +11,8 @@ export const maxDuration = 60;
  * each email at most once, so an extra call does nothing.
  */
 export async function GET(request: Request) {
+  if (process.env.VERCEL_ENV === "preview")
+    return new Response(null, { status: 404 });
   const secret = process.env.CRON_SECRET;
   if (secret && request.headers.get("authorization") !== `Bearer ${secret}`) {
     return new Response("Unauthorized", { status: 401 });

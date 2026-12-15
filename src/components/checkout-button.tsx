@@ -6,10 +6,12 @@ import type { VideoPackageId } from "@/lib/packages";
 
 export function CheckoutButton({
   packageId,
+  storyboard,
   label = "Buy Now",
   className = "btn-primary w-full",
 }: {
   packageId: VideoPackageId;
+  storyboard?: { id: string; key: string; choice: number };
   label?: string;
   className?: string;
 }) {
@@ -23,7 +25,11 @@ export function CheckoutButton({
       const response = await fetch("/api/checkout", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ packageId, attribution: getLeadSource() }),
+        body: JSON.stringify({
+          packageId,
+          storyboard,
+          attribution: getLeadSource(),
+        }),
       });
       const data = (await response.json()) as { url?: string };
       if (response.ok && data.url) {

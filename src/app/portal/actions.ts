@@ -25,6 +25,8 @@ import {
   DEMO_REF,
   markPortalPaid,
   openOrder,
+  openUpgrade,
+  clientPath,
   sendPortalWelcome,
   replaceClientKey,
   resetDemo,
@@ -48,6 +50,16 @@ async function authorize(formData: FormData, needTeam = false) {
     throw new Error("This portal link is not allowed to do that.");
   }
   return { ref, role: opened.role };
+}
+
+export async function upgradeAction(formData: FormData) {
+  const opened = await openOrder(
+    field(formData, "ref", 40),
+    field(formData, "k", 64),
+  );
+  if (!opened || opened.role !== "client")
+    throw new Error("Open your private client portal to upgrade.");
+  redirect(clientPath(await openUpgrade(opened.order)));
 }
 
 /** The owner's key, checked again for every owner-only action. */

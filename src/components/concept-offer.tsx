@@ -3,7 +3,7 @@ import Link from "next/link";
 
 const points = [
   "Researched from your own website",
-  "Hook, scene-by-scene story, and visual style",
+  "An illustrated storyboard for the first idea",
   "Reviewed by our storytellers, within 24 hours",
 ];
 
@@ -20,11 +20,11 @@ export function ConceptOffer() {
             NOT READY TO BUY?
           </span>
           <h2 className="font-display text-4xl font-bold text-gray-800 md:text-5xl">
-            Get 3 free video concepts for your business
+            Get a free storyboard and 3 video ideas
           </h2>
           <p className="mt-4 text-lg leading-relaxed text-gray-800 md:text-xl">
-            Not another AI chat answer. We read your website, find your story,
-            and sketch three directions for a short animated video.
+            We’ll sketch four scenes that show how your business works. Choose
+            the story you’d like to turn into a video.
           </p>
         </div>
         <div className="rounded-[1.75rem] border-4 border-gray-800 bg-white p-6 shadow-[8px_8px_0_#2D3748] sm:p-8">
@@ -44,7 +44,7 @@ export function ConceptOffer() {
             href="/free-concepts"
             className="btn-primary mt-6 block w-full text-center"
           >
-            Get My 3 Free Concepts
+            Get My Free Storyboard
           </Link>
           <p className="mt-3 text-center text-sm text-gray-600">
             Free · No commitment

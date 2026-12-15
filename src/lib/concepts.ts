@@ -1,5 +1,5 @@
-import { randomBytes } from "node:crypto";
-import { alertTeam, conceptReviewLink } from "@/lib/access";
+import { createHash, randomBytes } from "node:crypto";
+import { alertTeam, conceptReviewLink, newKey, sameKey } from "@/lib/access";
 import { sendCustomerEmail } from "@/lib/email";
 import {
   alertEmail,
@@ -11,22 +11,18 @@ import { sourceFields, type LeadSource } from "@/lib/lead-source";
 import { formatUsd, VIDEO_SPEC, videoPackages } from "@/lib/packages";
 import { researchWebsite, type WebsiteResearch } from "@/lib/research";
 import { CALENDLY_URL, SITE_URL } from "@/lib/site";
-import { listPaths, readJson, updateJson, writeJson } from "@/lib/store";
+import {
+  listPaths,
+  readFile,
+  readJson,
+  updateJson,
+  writeJson,
+} from "@/lib/store";
 import type { ProspectFollowUps } from "@/lib/prospect-follow-ups";
 
-/**
- * Free 3-concept offer: a prospect asks, we research their website, DeepSeek
- * drafts three video concepts, and the studio reviews them before they go out.
- *
- *   form ─▶ requestConcepts()  ── store: concepts/<id>.json
- *             ├─▶ team alert (review link) + prospect "on the drawing board" email
- *             └─▶ draftConcepts() in the background
- *                    website research ─▶ DeepSeek (JSON) ─▶ status "review"
- *                    └─▶ team "ready to review" alert
- *   review page ─▶ edit ─▶ sendConcepts() ─▶ branded concepts email to the prospect
- *
- * Without DEEPSEEK_API_KEY the request still lands, the draft step reports why,
- * and the team writes the concepts by hand on the review page.
+/** New requests are illustrated by the storyboard desk. Legacy text-only
+ * requests retain their original studio editor and optional DeepSeek drafts.
+ * A studio member approves every delivery.
  */
 
 export const CONCEPT_STYLES = ["Whiteboard", "2D animation"] as const;
@@ -57,6 +53,14 @@ export type ConceptRequest = {
   concepts: Concept[];
   note?: string;
   sentAt?: string;
+  storyboard?: {
+    reminders: boolean;
+    image?: string;
+    readyAt?: string;
+    checkout?: { at: string; choice: number };
+  };
+  sending?: string;
+  published?: { key: string; image: string; concepts: Concept[] };
   /** Reminders after the concepts went out (lib/prospect-follow-ups.ts). */
   followUps?: ProspectFollowUps;
   /** Where the lead came from; missing on requests before 2026-11-16. */
@@ -68,11 +72,7 @@ const DEEPSEEK_MODEL = process.env.DEEPSEEK_MODEL || "deepseek-flash";
 
 const requestPath = (id: string) => `concepts/${id}.json`;
 
-/**
- * Automatic drafting (website research + DeepSeek) is paused until
- * DEEPSEEK_API_KEY is set: new requests start as "Needs writing", nothing is
- * drafted, and the team gets only the request alert.
- */
+/** Optional redrafting for legacy requests. */
 export const autoDraftOn = () => Boolean(process.env.DEEPSEEK_API_KEY);
 
 export async function getConceptRequest(id: string) {
@@ -106,18 +106,32 @@ function newId() {
 export async function requestConcepts(
   lead: ConceptRequest["lead"],
   source?: LeadSource,
+  storyboard?: ConceptRequest["storyboard"],
+  submissionId?: string,
 ) {
+  const id =
+    submissionId && /^[a-f0-9-]{36}$/i.test(submissionId)
+      ? "C-" +
+        createHash("sha256")
+          .update([submissionId, lead.email, lead.website].join("|"))
+          .digest("hex")
+          .slice(0, 8)
+          .toUpperCase()
+      : newId();
   const request: ConceptRequest = {
-    id: newId(),
+    id,
+    storyboard,
     createdAt: new Date().toISOString(),
-    status: autoDraftOn() ? "drafting" : "failed",
+    status: storyboard || autoDraftOn() ? "drafting" : "failed",
     lead,
     concepts: [],
     source,
   };
-  await writeJson(requestPath(request.id), request, { onlyIfNew: true });
+  if (!(await writeJson(requestPath(request.id), request, { onlyIfNew: true })))
+    return null;
 
-  const title = `Free concepts request from ${lead.name}`;
+  const title = `Storyboard request from ${lead.name}`;
+  const greeting = storyboard ? "there" : firstName(lead.name);
   const fields = leadFields(request);
   await alertTeam((member) => ({
     subject: `🎨 ${title}`,
@@ -139,13 +153,13 @@ export async function requestConcepts(
     html: brandedEmail({
       eyebrow: "Free concepts",
       heading: "We've received your request",
-      bodyHtml: `<p>Hi ${escapeHtml(firstName(lead.name))},</p>
-<p>Thanks for asking Scribebunny for free video concepts. We've received your request, and our team will be in touch soon.</p>`,
+      bodyHtml: `<p>Hi ${escapeHtml(greeting)},</p>
+<p>We’ll email you three video ideas and a four-frame storyboard within 24 hours. Reply here if you have a launch date or a question you want the video to answer.</p>`,
       preheader: "Thanks! We've received your request.",
       button: { label: "See videos we've made", href: `${SITE_URL}/work` },
       afterButton: "Questions in the meantime? Just reply to this email.",
     }),
-    text: `Hi ${firstName(lead.name)},\n\nThanks for asking Scribebunny for free video concepts. We've received your request, and our team will be in touch soon.\n\nThe Scribebunny studio`,
+    text: `Hi ${greeting},\n\nWe’ll email you three video ideas and a four-frame storyboard within 24 hours. Reply here if you have a launch date or a question you want the video to answer.\n\nThe Scribebunny studio`,
   });
   return request;
 }
@@ -153,7 +167,7 @@ export async function requestConcepts(
 /** Research the website and ask DeepSeek for three concepts. Safe to run again. */
 export async function draftConcepts(id: string) {
   const request = await getConceptRequest(id);
-  if (!request) return;
+  if (!request || request.storyboard) return;
 
   let research: WebsiteResearch | undefined;
   const notes: string[] = [];
@@ -315,8 +329,22 @@ Write everything for the business owner to read. Use plain, warm language.`,
   return concepts.slice(0, 3);
 }
 
-export async function saveConcepts(id: string, concepts: Concept[]) {
+export async function saveConcepts(
+  id: string,
+  concepts: Concept[],
+  reviewedImage?: string,
+) {
   return updateJson<ConceptRequest>(requestPath(id), (current) => {
+    if (
+      current.storyboard &&
+      (current.sending ||
+        current.sentAt ||
+        !current.storyboard.image ||
+        (reviewedImage !== undefined &&
+          current.storyboard.image !== reviewedImage))
+    ) {
+      throw new Error("This storyboard is not open for editing.");
+    }
     current.concepts = concepts;
     if (current.status === "failed" || current.status === "drafting") {
       current.status = "review";
@@ -325,11 +353,21 @@ export async function saveConcepts(id: string, concepts: Concept[]) {
 }
 
 /** Email the reviewed concepts to the prospect. */
-export async function sendConcepts(id: string) {
+export async function sendConcepts(id: string, reviewed?: ConceptRequest) {
   const request = await getConceptRequest(id);
   if (!request) throw new Error(`No concept request ${id}`);
   if (request.concepts.length < 3) {
     throw new Error("Write all 3 concepts before sending");
+  }
+  if (request.storyboard) {
+    if (
+      reviewed &&
+      (reviewed.id !== id ||
+        reviewed.storyboard?.image !== request.storyboard.image ||
+        JSON.stringify(reviewed.concepts) !== JSON.stringify(request.concepts))
+    )
+      throw new Error("The draft changed. Review it again.");
+    return deliverStoryboard(request);
   }
   const single = videoPackages[0];
   const site = request.research?.url ?? request.lead.website;
@@ -379,6 +417,109 @@ ${request.concepts.map(conceptHtml).join("")}
   return updateJson<ConceptRequest>(requestPath(id), (current) => {
     current.status = "sent";
     current.sentAt = new Date().toISOString();
+  });
+}
+
+export function boardLink(id: string, key: string) {
+  return `${SITE_URL}/concepts/${id}/storyboard?k=${key}`;
+}
+
+export async function publishedBoard(id: string, key: string) {
+  if (typeof key !== "string" || !/^[\w-]{32}$/.test(key)) return null;
+  const request = await getConceptRequest(id);
+  if (
+    !request?.published ||
+    !request.sentAt ||
+    !sameKey(key, request.published.key)
+  )
+    return null;
+  return {
+    board: request.published,
+    email: request.lead.email,
+    source: request.source,
+    website: request.lead.website,
+  };
+}
+
+async function deliverStoryboard(request: ConceptRequest) {
+  const image = request.storyboard?.image;
+  if (
+    request.sentAt ||
+    request.sending ||
+    !image ||
+    request.concepts.length !== 3 ||
+    request.concepts[0].story.length !== 4 ||
+    request.concepts.some(
+      (c) =>
+        !c.title || !c.hook || !c.visuals || !c.whyItFits || !c.story.length,
+    )
+  ) {
+    throw new Error(
+      "Review all three concepts and the four storyboard scenes before sending.",
+    );
+  }
+  const file = await readFile(image);
+  if (!file) throw new Error("The storyboard image is unavailable.");
+  const content = Buffer.from(await new Response(file.stream).arrayBuffer());
+  const published = { key: newKey(), image, concepts: request.concepts };
+  const claim = newKey();
+  const href = boardLink(request.id, published.key);
+  const price = formatUsd(videoPackages[0].priceCents);
+  await updateConceptRequest(request.id, (current) => {
+    if (
+      current.sentAt ||
+      current.sending ||
+      current.storyboard?.image !== image ||
+      JSON.stringify(current.concepts) !== JSON.stringify(request.concepts)
+    ) {
+      throw new Error("Another reviewer changed this request. Please reload.");
+    }
+    current.sending = claim;
+  });
+  try {
+    await sendCustomerEmail({
+      to: [request.lead.email],
+      subject: "Your storyboard and three video ideas are ready",
+      html: brandedEmail({
+        eyebrow: "Scribebunny studio",
+        heading: "Your story in four frames",
+        preheader: "See the storyboard for idea one, then pick your favorite.",
+        bodyHtml: `<p>We sketched the first idea below. Each of the three can become a full video with a script, voiceover and animation.</p>
+          <img src="cid:storyboard@scribebunny.com" width="520" style="width:100%;height:auto" alt="Storyboard for ${escapeHtml(request.concepts[0].title)}">
+          ${request.concepts.map(conceptHtml).join("")}`,
+        button: { label: `Choose a video · ${price}`, href },
+        afterButton: "Want to change an idea? Reply to this email.",
+      }),
+      attachments: [
+        {
+          filename: "storyboard.jpg",
+          cid: "storyboard@scribebunny.com",
+          contentType: "image/jpeg",
+          content,
+        },
+      ],
+      text: [
+        "Your storyboard is attached. We illustrated the first idea.",
+        ...request.concepts.map(
+          (c, i) => `${i + 1}. ${c.title} — ${c.hook}\n${c.story.join("\n")}`,
+        ),
+        `Choose your video for ${price}: ${href}`,
+        "Want to change an idea? Just reply.",
+      ].join("\n\n"),
+    });
+  } catch (error) {
+    await updateConceptRequest(request.id, (current) => {
+      if (current.sending === claim) delete current.sending;
+    });
+    throw error;
+  }
+  return updateConceptRequest(request.id, (current) => {
+    if (current.sending !== claim)
+      throw new Error("Check the delivery status with the studio.");
+    current.published = published;
+    current.status = "sent";
+    current.sentAt = new Date().toISOString();
+    delete current.sending;
   });
 }
 

@@ -145,13 +145,31 @@ export function createCheckout(
   videoPackage: VideoPackage,
   origin: string,
   source?: LeadSource,
+  concept?: {
+    id: string;
+    choice: number;
+    title: string;
+    email: string;
+    website?: string;
+  },
 ) {
   return checkoutUrl({
     productName: `Scribebunny ${videoPackage.name} Package`,
-    description: packageSummary(videoPackage),
+    description: [concept?.title, packageSummary(videoPackage)]
+      .filter(Boolean)
+      .join(" · "),
+    customerEmail: concept?.email,
     amountCents: videoPackage.priceCents,
     metadata: {
       package: videoPackage.id,
+      ...(concept
+        ? {
+            concept_id: concept.id,
+            concept_choice: String(concept.choice),
+            concept_title: concept.title,
+            concept_website: (concept.website ?? "").slice(0, 500),
+          }
+        : {}),
       ...(source ? sourceMetadata(source) : {}),
     },
     successUrl: `${origin}/order-confirmed?session_id={CHECKOUT_SESSION_ID}`,
@@ -191,6 +209,8 @@ export type Order = {
   phone?: string;
   website?: string;
   topic?: string;
+  conceptId?: string;
+  conceptChoice?: number;
   billing?: string;
   invoiceNumber?: string;
   invoiceUrl?: string;
@@ -242,8 +262,14 @@ async function loadOrder(sessionId: string) {
     name: session.customer_details?.name ?? "",
     email: session.customer_details?.email ?? session.customer_email ?? "",
     phone: session.customer_details?.phone ?? undefined,
-    website: customField(session, "website"),
-    topic: customField(session, "topic"),
+    website:
+      customField(session, "website") || session.metadata?.concept_website,
+    conceptId: session.metadata?.concept_id,
+    conceptChoice: Number(session.metadata?.concept_choice) || undefined,
+    topic:
+      [session.metadata?.concept_title, customField(session, "topic")]
+        .filter(Boolean)
+        .join(" · ") || undefined,
     billing: [
       address?.city,
       address?.state,

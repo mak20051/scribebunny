@@ -1,7 +1,9 @@
+import Image from "next/image";
 import type { Metadata } from "next";
 import { ExternalLink, RefreshCw, Send } from "lucide-react";
 import {
   redraftConceptsAction,
+  uploadBoardAction,
   saveConceptsAction,
   sendConceptsAction,
   stopFollowUpsAction,
@@ -85,7 +87,9 @@ export default async function ConceptReviewPage({
 
   return (
     <PortalShell label="Studio">
-      {request.status === "drafting" ? <AutoRefresh seconds={10} /> : null}
+      {request.status === "drafting" ? (
+        <AutoRefresh seconds={request.storyboard ? 120 : 10} />
+      ) : null}
 
       <section className="rounded-[1.75rem] border-4 border-gray-800 bg-white p-5 shadow-[6px_6px_0_#FFE66D] sm:p-8 sm:shadow-[10px_10px_0_#FFE66D]">
         <div className="flex flex-wrap items-start justify-between gap-4">
@@ -175,16 +179,60 @@ export default async function ConceptReviewPage({
         ) : null}
         {request.status === "drafting" ? (
           <p className="mt-4 text-gray-700">
-            Researching the website and drafting with DeepSeek. This page
-            refreshes on its own.
+            {request.storyboard
+              ? "The storyboard is queued. This page refreshes while we prepare the artwork."
+              : "Researching the website and drafting the concepts. This page refreshes on its own."}
           </p>
         ) : null}
       </section>
 
-      {sentAt ? (
+      {request.storyboard?.image && (
+        <figure className="my-8 rounded-3xl border-4 border-gray-800 bg-white p-5">
+          <figcaption className="mb-4 font-bold">
+            Storyboard for concept 1 · Check all four scenes before sending
+          </figcaption>
+          <Image
+            unoptimized
+            alt="Four illustrated scenes for concept one"
+            width={1536}
+            height={1024}
+            src={`/concepts/${id}/image?k=${k}`}
+            className="h-auto w-full"
+          />
+        </figure>
+      )}
+      {request.storyboard && !sentAt && !request.sending && (
+        <details className="my-5">
+          <summary className="cursor-pointer font-bold">
+            Use a studio illustration
+          </summary>
+          <form action={uploadBoardAction} className="mt-3 space-y-3">
+            <Hidden id={id} k={k} />
+            <p>
+              Upload a four-frame JPEG under 900 KB. Save any text edits first.
+            </p>
+            <input
+              type="file"
+              className="block"
+              accept="image/jpeg"
+              name="board"
+              required
+            />
+            <SubmitButton pendingLabel="Uploading…">
+              Upload illustration
+            </SubmitButton>
+          </form>
+        </details>
+      )}
+      {sentAt && (!request.storyboard || request.storyboard.reminders) ? (
         <FollowUpStatus
           title="Follow-up emails"
-          rows={followUpSchedule(sentAt, request.followUps)}
+          rows={followUpSchedule(
+            sentAt,
+            request.followUps,
+            undefined,
+            Boolean(request.storyboard),
+          )}
           stopped={request.followUps?.stopped}
           ordered={ordered}
           action={stopFollowUpsAction}
@@ -193,97 +241,113 @@ export default async function ConceptReviewPage({
         />
       ) : null}
 
-      <form
-        // Remount when a new draft arrives so the fields show it.
-        key={request.concepts.map((concept) => concept.title).join("|")}
-        action={saveConceptsAction}
-        className="mt-10 space-y-8"
-      >
-        <Hidden id={request.id} k={k} />
-        {concepts.map((concept, index) => (
-          <fieldset key={index} className="service-card space-y-3">
-            <legend className="font-display px-2 text-2xl font-bold text-gray-800">
-              Concept {index + 1}
-            </legend>
-            <div className="grid gap-3 sm:grid-cols-[2fr_1fr]">
+      {request.storyboard &&
+      (!request.storyboard.image || sentAt || request.sending) ? (
+        <p className="mt-6">
+          {sentAt
+            ? "Published and emailed. The approved version is locked."
+            : request.sending
+              ? "Sending. Verify delivery before retrying."
+              : "Editing opens when the artwork is ready."}
+        </p>
+      ) : (
+        <form
+          // Remount when a new draft arrives so the fields show it.
+          key={request.concepts.map((concept) => concept.title).join("|")}
+          action={saveConceptsAction}
+          className="mt-10 space-y-8"
+        >
+          <Hidden id={request.id} k={k} />
+          <input
+            type="hidden"
+            name="image"
+            value={request.storyboard?.image ?? ""}
+          />
+          {concepts.map((concept, index) => (
+            <fieldset key={index} className="service-card space-y-3">
+              <legend className="font-display px-2 text-2xl font-bold text-gray-800">
+                Concept {index + 1}
+              </legend>
+              <div className="grid gap-3 sm:grid-cols-[2fr_1fr]">
+                <label className="block text-base font-semibold text-gray-700">
+                  Title
+                  <input
+                    name={`title-${index}`}
+                    defaultValue={concept.title}
+                    className="form-input mt-1"
+                  />
+                </label>
+                <label className="block text-base font-semibold text-gray-700">
+                  Style
+                  <select
+                    name={`style-${index}`}
+                    defaultValue={concept.style}
+                    className="form-input mt-1"
+                  >
+                    {CONCEPT_STYLES.map((style) => (
+                      <option key={style}>{style}</option>
+                    ))}
+                  </select>
+                </label>
+              </div>
               <label className="block text-base font-semibold text-gray-700">
-                Title
+                Hook (the opening line)
                 <input
-                  name={`title-${index}`}
-                  defaultValue={concept.title}
+                  name={`hook-${index}`}
+                  defaultValue={concept.hook}
                   className="form-input mt-1"
                 />
               </label>
               <label className="block text-base font-semibold text-gray-700">
-                Style
-                <select
-                  name={`style-${index}`}
-                  defaultValue={concept.style}
+                Story (one beat per line)
+                <textarea
+                  name={`story-${index}`}
+                  defaultValue={concept.story.join("\n")}
+                  rows={5}
                   className="form-input mt-1"
-                >
-                  {CONCEPT_STYLES.map((style) => (
-                    <option key={style}>{style}</option>
-                  ))}
-                </select>
+                />
               </label>
-            </div>
-            <label className="block text-base font-semibold text-gray-700">
-              Hook (the opening line)
-              <input
-                name={`hook-${index}`}
-                defaultValue={concept.hook}
-                className="form-input mt-1"
-              />
-            </label>
-            <label className="block text-base font-semibold text-gray-700">
-              Story (one beat per line)
-              <textarea
-                name={`story-${index}`}
-                defaultValue={concept.story.join("\n")}
-                rows={5}
-                className="form-input mt-1"
-              />
-            </label>
-            <label className="block text-base font-semibold text-gray-700">
-              The look
-              <textarea
-                name={`visuals-${index}`}
-                defaultValue={concept.visuals}
-                rows={2}
-                className="form-input mt-1"
-              />
-            </label>
-            <label className="block text-base font-semibold text-gray-700">
-              Why it fits them
-              <textarea
-                name={`why-${index}`}
-                defaultValue={concept.whyItFits}
-                rows={2}
-                className="form-input mt-1"
-              />
-            </label>
-          </fieldset>
-        ))}
-        <div className="flex flex-col gap-4 sm:flex-row sm:justify-end">
-          <SubmitButton className="btn-secondary w-full sm:w-auto">
-            Save changes
-          </SubmitButton>
-          <SubmitButton
-            formAction={sendConceptsAction}
-            pendingLabel="Sending…"
-            className="btn-primary w-full sm:w-auto"
-          >
-            <span className="inline-flex items-center gap-2">
-              <Send className="h-5 w-5" aria-hidden="true" />
-              {request.status === "sent"
-                ? `Send again to ${request.lead.name.split(" ")[0]}`
-                : `Send to ${request.lead.name.split(" ")[0]}`}
-            </span>
-          </SubmitButton>
-        </div>
-      </form>
+              <label className="block text-base font-semibold text-gray-700">
+                The look
+                <textarea
+                  name={`visuals-${index}`}
+                  defaultValue={concept.visuals}
+                  rows={2}
+                  className="form-input mt-1"
+                />
+              </label>
+              <label className="block text-base font-semibold text-gray-700">
+                Why it fits them
+                <textarea
+                  name={`why-${index}`}
+                  defaultValue={concept.whyItFits}
+                  rows={2}
+                  className="form-input mt-1"
+                />
+              </label>
+            </fieldset>
+          ))}
+          <div className="flex flex-col gap-4 sm:flex-row sm:justify-end">
+            <SubmitButton className="btn-secondary w-full sm:w-auto">
+              Save changes
+            </SubmitButton>
+            <SubmitButton
+              formAction={sendConceptsAction}
+              pendingLabel="Sending…"
+              className="btn-primary w-full sm:w-auto"
+            >
+              <span className="inline-flex items-center gap-2">
+                <Send className="h-5 w-5" aria-hidden="true" />
+                {request.status === "sent"
+                  ? `Send again to ${request.lead.name.split(" ")[0]}`
+                  : `Send to ${request.lead.name.split(" ")[0]}`}
+              </span>
+            </SubmitButton>
+          </div>
+        </form>
+      )}
 
-      {autoDraftOn() ? (
+      {request.storyboard ? null : autoDraftOn() ? (
         <form
           action={redraftConceptsAction}
           className="mt-8 flex flex-wrap items-center justify-between gap-4 border-t-2 border-dashed border-gray-200 pt-6"

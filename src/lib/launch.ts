@@ -3,6 +3,7 @@ import { alertEmail, alertText, escapeHtml } from "@/lib/email-layout";
 import {
   clientLink,
   emailClient,
+  canUpgrade,
   launchLink,
   listPortalOrders,
   updateOrder,
@@ -220,8 +221,10 @@ async function sendDay30(order: PortalOrder) {
     subject: "30 days with your Scribebunny video",
     eyebrow: `Order ${order.ref} · One month in`,
     heading: "30 days in: how did it perform?",
-    bodyHtml: `<p>Now's a good time to check the numbers: views, how much of the video people watch, clicks, and leads or sign-ups compared with the month before. Reply and tell us how it went. We love hearing how our stories land.</p>${reviewAsk(order)}<p>Ready for the next story? Ordering takes a minute, and we'll start sketching right away.</p>`,
+    bodyHtml: `<p>Now's a good time to check the numbers: views, how much of the video people watch, clicks, and leads or sign-ups compared with the month before. Reply and tell us how it went. We love hearing how our stories land.</p>${reviewAsk(order)}<p>${canUpgrade(order) ? "Your first video counts toward a five-video series. Your portal shows the balance for four more." : "Ready for the next story? We can plan ten videos around a monthly schedule. Reply to discuss your next batch."}</p>`,
     preheader: "Check your numbers, and tell us how it went.",
-    button: { label: "Order your next video", href: ORDER_NEXT_URL },
+    button: canUpgrade(order)
+      ? { label: "Use your first video credit", href: launchLink(order) }
+      : { label: "Order your next video", href: ORDER_NEXT_URL },
   });
 }

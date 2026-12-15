@@ -162,7 +162,7 @@ function PaymentCard({
           {isTeam ? "Mark as paid" : `Pay ${order.amount} securely`}
         </SubmitButton>
       </form>
-      {isTeam && order.manual && !order.demo ? (
+      {isTeam && order.manual && !order.upgradeFrom && !order.demo ? (
         <FollowUpStatus
           title="Payment reminders"
           rows={followUpSchedule(order.createdAt, order.payReminders)}
