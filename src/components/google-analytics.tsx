@@ -10,8 +10,16 @@ const GA_ID = "G-MX1GLDERW4";
 const LEAD_FORMS = ["contact", "agency", "free_concepts", "quote"];
 // Campaign tags GA4 needs for attribution; every other param is dropped.
 const KEEP_PARAMS = [
-  "utm_source", "utm_medium", "utm_campaign", "utm_term", "utm_content",
-  "utm_id", "gclid", "gbraid", "wbraid", "msclkid",
+  "utm_source",
+  "utm_medium",
+  "utm_campaign",
+  "utm_term",
+  "utm_content",
+  "utm_id",
+  "gclid",
+  "gbraid",
+  "wbraid",
+  "msclkid",
 ];
 
 type GtagWindow = Window & {
@@ -74,7 +82,12 @@ function onDocumentClick(event: MouseEvent) {
   const link = event.target.closest("a[href]");
   if (link) {
     const href = link.getAttribute("href") ?? "";
-    if (href.startsWith(CALENDLY_URL)) {
+    if (
+      href === "/free-concepts#concept-form" &&
+      window.location.pathname === "/"
+    ) {
+      gtag("event", "free_concepts_click", { placement: "homepage_hero" });
+    } else if (href.startsWith(CALENDLY_URL)) {
       gtag("event", "book_call_click");
     } else if (/^tel:/i.test(href)) {
       gtag("event", "phone_click");
@@ -84,9 +97,7 @@ function onDocumentClick(event: MouseEvent) {
     return;
   }
 
-  // Checkout buttons are <button type="button"> inside a pricing card, or the
-  // "Order a Video" hero button. No stable attribute exists without editing
-  // checkout-button.tsx, so match on that structure and label.
+  // Checkout is available in pricing cards and after a concept request.
   const button = event.target.closest<HTMLElement>("button[type='button']");
   if (!button) return;
   const label = button.textContent?.trim() ?? "";

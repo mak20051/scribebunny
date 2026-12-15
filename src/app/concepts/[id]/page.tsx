@@ -121,7 +121,18 @@ export default async function ConceptReviewPage({
           </div>
           <div>
             <dt className="inline font-bold">Phone: </dt>
-            <dd className="inline">{request.lead.phone}</dd>
+            <dd className="inline">
+              {request.lead.phone ? (
+                <a
+                  className="text-[#FF3333] underline"
+                  href={`tel:${request.lead.phone.replace(/[^\d+]/g, "")}`}
+                >
+                  {request.lead.phone}
+                </a>
+              ) : (
+                "Not provided"
+              )}
+            </dd>
           </div>
           {request.lead.website ? (
             <div>

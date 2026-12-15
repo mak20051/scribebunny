@@ -115,13 +115,13 @@ export default function FreeConceptsPage() {
             </div>
             <div
               id="concept-form"
-              className="rounded-[1.75rem] border-4 border-gray-800 bg-white p-6 shadow-[10px_10px_0_#FFE66D] sm:p-8"
+              className="scroll-mt-32 rounded-[1.75rem] border-4 border-gray-800 bg-white p-6 shadow-[10px_10px_0_#FFE66D] sm:p-8"
             >
               <h2 className="font-display text-3xl font-bold text-gray-800">
-                Get your free storyboard
+                Get 3 free video concepts
               </h2>
               <p className="mt-2 mb-6 text-gray-700">
-                Studio reviewed. No card required.
+                Includes a free four-frame storyboard. No card required.
               </p>
               <ConceptForm />
             </div>
